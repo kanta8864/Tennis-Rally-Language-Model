@@ -44,7 +44,7 @@ class TennisRallyTokenizer:
         "q",
     }  # net, wide, deep, wide+deep, foot fault, unknown
 
-    def __init__(self, max_seq_length=128):
+    def __init__(self, max_seq_length=64):
         self.max_seq_length = max_seq_length
         self.vocab = self._build_vocab()
         self.token_to_id = {token: i for i, token in enumerate(self.vocab)}

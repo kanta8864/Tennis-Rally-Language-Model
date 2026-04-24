@@ -3,11 +3,12 @@ import csv
 import random
 import os
 from typing import List, Tuple
+from config import DATA_DIR
+from data.tokenizer import TennisRallyTokenizer
 from torch.utils.data import Dataset
 import torch
+from utils import has_point_ending, pick_sequence
 
-
-from tokenizer import TennisRallyTokenizer
 
 # Characters that mark a valid point ending in the raw sequence
 # * for winners, @ for unforced errors, # for forced errors
@@ -21,6 +22,8 @@ class RallyDataset(Dataset):
     def __init__(
         self, sequences: List[str], tokenizer: TennisRallyTokenizer, max_length: int
     ):
+        self.tokenizer = tokenizer
+        self.max_seq_length = max_length
         self.pad_id = tokenizer.token_to_id[TennisRallyTokenizer.PAD_TOKEN]
         self.bos_id = tokenizer.token_to_id[TennisRallyTokenizer.BOS_TOKEN]
         self.eos_id = tokenizer.token_to_id[TennisRallyTokenizer.EOS_TOKEN]
@@ -54,22 +57,6 @@ class RallyDataset(Dataset):
             torch.tensor(input_ids, dtype=torch.long),
             torch.tensor(target_ids, dtype=torch.long),
         )
-
-
-def pick_sequence(first: str, second: str) -> str:
-    """
-    Return the rally sequence that represents the completed point.
-
-    If the second serve column is non-empty (not NAN), the first serve was a fault and
-    the second serve column holds the actual rally.  Otherwise the first serve
-    column is the complete sequence.
-    """
-    return second.strip() if second.strip() else first.strip()
-
-
-def has_point_ending(sequence: str) -> bool:
-    """Return True if the sequence ends with a recognised point-ending symbol."""
-    return bool(sequence) and sequence[-1] in POINT_ENDINGS
 
 
 def load_raw_sequences(data_dir) -> List[str]:
@@ -123,12 +110,18 @@ def filter_sequences(
     return kept
 
 
-def load_datasets(data_dir, val_percentage=0.1):
+def build_dataset(
+    data_dir: Path,
+    max_seq_length: int = 64,
+    max_unk_ratio: float = 0.2,
+    val_split: float = 0.05,
+    seed: int = 42,
+) -> Tuple["RallyDataset", "RallyDataset"]:
 
     raw = load_raw_sequences(data_dir)
     print(f"Loaded {len(raw):,} raw sequences")
 
-    tokenizer = TennisRallyTokenizer(max_seq_length=128)
+    tokenizer = TennisRallyTokenizer(max_seq_length=64)
 
     filtered = filter_sequences(raw, tokenizer)
     print(
@@ -136,20 +129,19 @@ def load_datasets(data_dir, val_percentage=0.1):
         f"({len(raw) - len(filtered):,} dropped)"
     )
 
-    rand = random.Random(42)
-    random.shuffle(filtered)
+    rand = random.Random(seed)
+    rand.shuffle(filtered)
 
-    n_val = max(1, int(len(filtered) * val_percentage))
+    n_val = max(1, int(len(filtered) * val_split))
     val_seqs = filtered[:n_val]
     train_seqs = filtered[n_val:]
 
-    train_ds = RallyDataset(train_seqs, tokenizer, 128)
-    val_ds = RallyDataset(val_seqs, tokenizer, 128)
+    train_ds = RallyDataset(train_seqs, tokenizer, 64)
+    val_ds = RallyDataset(val_seqs, tokenizer, 64)
 
     print(f"Train: {len(train_ds):,} | Val: {len(val_ds):,}")
     return train_ds, val_ds
 
 
 if __name__ == "__main__":
-    DATA_DIR = Path(__file__).parent.parent / "data" / "raw"
-    train_dataset, val_dataset = load_datasets(DATA_DIR)
+    train_dataset, val_dataset = build_dataset(DATA_DIR)
